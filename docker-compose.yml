@@ -1,0 +1,115 @@
+version: '3.8'
+
+services:
+  # PostgreSQL with PostGIS
+  postgres:
+    image: postgis/postgis:15-3.4
+    container_name: roadsense-postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: roadsense
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./init-db.sql:/docker-entrypoint-initdb.d/init-db.sql
+    networks:
+      - roadsense-network
+
+  # Dashboard (React Frontend)
+  dashboard:
+    build:
+      context: ./dashboard
+      dockerfile: Dockerfile
+    container_name: roadsense-dashboard
+    ports:
+      - "80:80"
+    environment:
+      - VITE_API_BASE_URL=http://localhost:5000/api
+      - VITE_EXPORT_SIG_URL=http://localhost:3003/api
+      - VITE_PRIORITY_URL=http://localhost:3004/api
+    depends_on:
+      - export-sig
+      - priorisation
+    networks:
+      - roadsense-network
+
+  # ExportSIG Service
+  export-sig:
+    build:
+      context: ./export-sig
+      dockerfile: Dockerfile
+    container_name: roadsense-export-sig
+    ports:
+      - "3003:3003"
+    environment:
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_USERNAME=postgres
+      - DB_PASSWORD=postgres
+      - DB_DATABASE=roadsense
+      - PORT=3003
+      - NODE_ENV=production
+      - GEOSERVER_URL=http://geoserver:8080/geoserver
+      - GEOSERVER_WORKSPACE=roadsense
+      - GEOSERVER_USERNAME=admin
+      - GEOSERVER_PASSWORD=geoserver
+    depends_on:
+      - postgres
+    networks:
+      - roadsense-network
+
+  # Priorisation Service
+  priorisation:
+    build:
+      context: ./priorisation
+      dockerfile: Dockerfile
+    container_name: roadsense-priorisation
+    ports:
+      - "3004:3004"
+    environment:
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_USERNAME=postgres
+      - DB_PASSWORD=postgres
+      - DB_DATABASE=roadsense
+      - PORT=3004
+      - NODE_ENV=production
+      - SEVERITY_WEIGHT=0.4
+      - TRAFFIC_WEIGHT=0.25
+      - DENSITY_WEIGHT=0.2
+      - COST_EFFICIENCY_WEIGHT=0.1
+      - ACCESSIBILITY_PENALTY=0.05
+      - COST_PER_CRACK=50
+      - COST_PER_POTHOLE=200
+      - COST_PER_OTHER=100
+    depends_on:
+      - postgres
+    networks:
+      - roadsense-network
+
+  # GeoServer (Optional)
+  geoserver:
+    image: kartoza/geoserver:2.24.0
+    container_name: roadsense-geoserver
+    ports:
+      - "8080:8080"
+    environment:
+      - GEOSERVER_ADMIN_USER=admin
+      - GEOSERVER_ADMIN_PASSWORD=geoserver
+      - STABLE_EXTENSIONS=wps,csw
+    volumes:
+      - geoserver_data:/opt/geoserver/data_dir
+    depends_on:
+      - postgres
+    networks:
+      - roadsense-network
+
+volumes:
+  postgres_data:
+  geoserver_data:
+
+networks:
+  roadsense-network:
+    driver: bridge
